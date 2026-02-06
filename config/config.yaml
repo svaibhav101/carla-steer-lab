@@ -1,0 +1,27 @@
+simulation:
+  host: "localhost"
+  port: 2000
+  timeout: 20.0
+  timestep: 0.05          # 20 Hz
+  duration: 600.0         # seconds
+
+vehicle:
+  blueprint: "vehicle.tesla.model3"
+  spawn_point: 0          # index into world spawn_points
+  target_speed: 4.0       # m/s  (~14 km/h)
+
+path:
+  waypoints_spacing: 2.0  # meters between waypoints
+  num_waypoints: 200
+  visualization_life: 120.0
+  arrow_freq: 5           # draw every Nth waypoint
+  arrow_len: 1.5
+  arrow_thickness: 0.05
+
+controller:
+  default: "pure_pursuit"  # pure_pursuit | stanley | lqr | mpc
+
+pure_pursuit:
+  wheelbase: 2.875
+  k: 0.5                  # look-ahead gain (multiplied by speed)
+  Ld_min: 4.0             # minimum look-ahead distance (m)
