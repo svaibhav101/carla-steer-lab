@@ -25,3 +25,8 @@ pure_pursuit:
   wheelbase: 2.875
   k: 0.5                  # look-ahead gain (multiplied by speed)
   Ld_min: 4.0             # minimum look-ahead distance (m)
+
+stanley:
+  wheelbase: 2.875
+  k: 2.5                  # cross-track gain
+  k_soft: 1.0             # softening constant
