@@ -30,3 +30,9 @@ stanley:
   wheelbase: 2.875
   k: 2.5                  # cross-track gain
   k_soft: 1.0             # softening constant
+
+speed_pid:
+  Kp: 1.0
+  Ki: 0.1
+  Kd: 0.05
+  integral_max: 10.0

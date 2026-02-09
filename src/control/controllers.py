@@ -73,3 +73,45 @@ class StanleyController:
         cte = ph_cos * dy - ph_sin * dx
 
         return float(head_err - math.atan2(self.k * cte, v + self.k_soft))
+
+
+# ---------------------------------------------------------------------------
+# Longitudinal PID
+# ---------------------------------------------------------------------------
+
+
+class PIDSpeedController:
+    def __init__(
+        self,
+        Kp: float = 1.0,
+        Ki: float = 0.1,
+        Kd: float = 0.05,
+        dt: float = 0.05,
+        integral_max: float = 10.0,
+    ):
+        self.Kp, self.Ki, self.Kd = Kp, Ki, Kd
+        self.dt = dt
+        self.integral_max = integral_max
+        self._integral = 0.0
+        self._prev_error = 0.0
+
+    def reset(self):
+        self._integral = 0.0
+        self._prev_error = 0.0
+
+    def get_control(
+        self, current_speed: float, target_speed: float
+    ) -> tuple[float, float]:
+        error = target_speed - current_speed
+        self._integral = float(
+            np.clip(
+                self._integral + error * self.dt, -self.integral_max, self.integral_max
+            )
+        )
+        deriv = (error - self._prev_error) / self.dt
+        self._prev_error = error
+        output = self.Kp * error + self.Ki * self._integral + self.Kd * deriv
+
+        if output >= 0:
+            return float(np.clip(output, 0.0, 1.0)), 0.0
+        return 0.0, float(np.clip(-output, 0.0, 1.0))
