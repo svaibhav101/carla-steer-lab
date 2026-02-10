@@ -36,14 +36,14 @@ lqr:
   # Vehicle dynamic parameters (Tesla Model 3 estimates)
   mass: 1847.0
   Iz: 2900.0
-  Lf: 0.0
-  Lr: 100.0
-  Cf: 100.0
-  Cr: 100.0
+  Lf: 1.42
+  Lr: 1.455
+  Cf: 100000.0
+  Cr: 180000.0
   # Cost weights
-  Q: [1.0, 0.5, 2.0, 0.5]
-  R: 0.5
-  gain_update_threshold: 2.0
+  Q: [5.0, 0.5, 15.0, 0.5]  # [e_y, e_y_dot, e_psi, e_psi_dot]
+  R: 2.0
+  gain_update_threshold: 0.5
 
 speed_pid:
   Kp: 1.0
