@@ -5,8 +5,16 @@ from __future__ import annotations
 
 import math
 import numpy as np
+from scipy.linalg import solve_continuous_are
 
-from src.control.utils import normalize_angle, find_nearest_waypoint, get_path_heading
+
+from src.control.utils import (
+    normalize_angle,
+    find_nearest_waypoint,
+    get_path_heading,
+    get_path_curvature,
+    compute_cross_track_error,
+)
 
 
 # ---------------------------------------------------------------------------
@@ -73,6 +81,74 @@ class StanleyController:
         cte = ph_cos * dy - ph_sin * dx
 
         return float(head_err - math.atan2(self.k * cte, v + self.k_soft))
+
+
+# ---------------------------------------------------------------------------
+# LQR
+# ---------------------------------------------------------------------------
+
+
+class LQRController:
+    """Continuous-time LQR on a 4-state lateral error model with gain scheduling."""
+
+    def __init__(self, params: dict, Q=None, R=None, vx_nominal: float = 10.0):
+        self.params = params
+        self.vx = max(float(vx_nominal), 1.0)
+        self.Q = np.diag(Q) if Q is not None else np.diag([2.0, 0.5, 2.0, 0.5])
+        self.R = np.atleast_2d(R) if R is not None else np.array([[0.5]])
+        self._update_thresh = float(params.get("gain_update_threshold", 2.0))
+        self.K = self._compute_gains()
+
+    def _compute_gains(self) -> np.ndarray:
+        m, Iz = self.params["mass"], self.params["Iz"]
+        Lf, Lr = self.params["Lf"], self.params["Lr"]
+        Cf, Cr = self.params["Cf"], self.params["Cr"]
+        vx = self.vx
+
+        A = np.array(
+            [
+                [0, 1, 0, 0],
+                [
+                    0,
+                    -(Cf + Cr) / (m * vx),
+                    (Cf + Cr) / m,
+                    (Lr * Cr - Lf * Cf) / (m * vx),
+                ],
+                [0, 0, 0, 1],
+                [
+                    0,
+                    (Lr * Cr - Lf * Cf) / (Iz * vx),
+                    (Lf * Cf - Lr * Cr) / Iz,
+                    -(Lf**2 * Cf + Lr**2 * Cr) / (Iz * vx),
+                ],
+            ]
+        )
+        B = np.array([[0], [Cf / m], [0], [Lf * Cf / Iz]])
+
+        try:
+            P = solve_continuous_are(A, B, self.Q, self.R)
+            return (np.linalg.inv(self.R) @ B.T @ P).flatten()
+        except Exception:
+            return np.array([0.5, 0.1, 1.0, 0.1])
+
+    def update_speed(self, vx: float):
+        vx = max(vx, 1.0)
+        if abs(vx - self.vx) > self._update_thresh:
+            self.vx = vx
+            self.K = self._compute_gains()
+
+    def compute_error_state(self, state: dict, waypoints: np.ndarray) -> np.ndarray:
+        e_y, idx = compute_cross_track_error(state["x"], state["y"], waypoints)
+        path_yaw = get_path_heading(waypoints, idx)
+        e_theta = normalize_angle(state["yaw"] - path_yaw)
+        vx = max(state["vx"], 1.0)
+        e_y_dot = state["vy"] + vx * math.sin(e_theta)
+        kappa = get_path_curvature(waypoints, idx)
+        e_theta_dot = state["yaw_rate"] - kappa * vx
+        return np.array([e_y, e_y_dot, e_theta, e_theta_dot])
+
+    def get_control(self, error_state: np.ndarray) -> float:
+        return float(-self.K @ error_state)
 
 
 # ---------------------------------------------------------------------------
