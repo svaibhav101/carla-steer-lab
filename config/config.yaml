@@ -45,6 +45,16 @@ lqr:
   R: 2.0
   gain_update_threshold: 0.5
 
+mpc:
+  wheelbase: 2.875
+  horizon: 10
+  dt: 0.1
+  q_lat: 3.0
+  q_head: 1.0
+  r_steer: 0.5
+  r_rate: 10.0
+  max_steer_rad: 1.2217  # 70 degrees
+
 speed_pid:
   Kp: 1.0
   Ki: 0.1

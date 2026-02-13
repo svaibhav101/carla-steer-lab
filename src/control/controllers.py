@@ -4,7 +4,9 @@
 from __future__ import annotations
 
 import math
+import logging
 import numpy as np
+import cvxpy as cp
 from scipy.linalg import solve_continuous_are
 
 
@@ -149,6 +151,86 @@ class LQRController:
 
     def get_control(self, error_state: np.ndarray) -> float:
         return float(-self.K @ error_state)
+
+
+# ---------------------------------------------------------------------------
+# MPC
+# ---------------------------------------------------------------------------
+
+
+class MPCController:
+    """
+    Receding-horizon QP lateral controller.
+
+    State: [lateral_error, heading_error]
+    Input: steering angle (rad)
+    Dynamics: linearized kinematic bicycle model, discretized at dt.
+    Solver: CVXPY with OSQP backend (fallback to SCS).
+    """
+
+    def __init__(
+        self,
+        wheelbase: float = 2.875,
+        horizon: int = 10,
+        dt: float = 0.1,
+        q_lat: float = 3.0,
+        q_head: float = 1.0,
+        r_steer: float = 0.5,
+        r_rate: float = 10.0,
+        max_steer_rad: float = math.radians(70),
+    ):
+        self.L = wheelbase
+        self.N = horizon
+        self.dt = dt
+        self.Q = np.diag([q_lat, q_head])
+        self.r_steer = r_steer
+        self.r_rate = r_rate
+        self.max_steer = max_steer_rad
+        self._prev_steer = 0.0
+
+    def get_control(self, state: dict, waypoints: np.ndarray) -> float:
+        v = max(state["v"], 0.5)
+        e_y, idx = compute_cross_track_error(state["x"], state["y"], waypoints)
+        e_psi = normalize_angle(state["yaw"] - get_path_heading(waypoints, idx))
+        x_init = np.array([e_y, e_psi])
+
+        dt, L, N = self.dt, self.L, self.N
+        A = np.array([[1.0, v * dt], [0.0, 1.0]])
+        B = np.array([[0.5 * dt * dt * v * v / L], [dt * v / L]])
+
+        x_var = cp.Variable((2, N + 1))
+        u_var = cp.Variable((1, N))
+
+        cost = 0.0
+        constraints = [x_var[:, 0] == x_init]
+
+        for k in range(N):
+            cost += cp.quad_form(x_var[:, k], self.Q)
+            cost += self.r_steer * cp.sum_squares(u_var[:, k])
+            prev = self._prev_steer if k == 0 else u_var[0, k - 1]
+            cost += self.r_rate * cp.sum_squares(u_var[:, k] - prev)
+            constraints.append(x_var[:, k + 1] == A @ x_var[:, k] + B @ u_var[:, k])
+            constraints.append(cp.abs(u_var[:, k]) <= self.max_steer)
+
+        cost += 5.0 * cp.quad_form(x_var[:, N], self.Q)
+
+        prob = cp.Problem(cp.Minimize(cost), constraints)
+        try:
+            prob.solve(solver=cp.OSQP, verbose=False, warm_starting=True)
+        except cp.SolverError:
+            try:
+                prob.solve(solver=cp.SCS, verbose=False)
+            except cp.SolverError:
+                logging.warning("MPC: both solvers failed, holding last steer")
+                return float(self._prev_steer)
+
+        if u_var.value is None or prob.status not in ("optimal", "optimal_inaccurate"):
+            logging.warning("MPC: solver status=%s, holding last steer", prob.status)
+            return float(self._prev_steer)
+
+        steer = float(np.clip(u_var.value[0, 0], -self.max_steer, self.max_steer))
+        self._prev_steer = steer
+        return steer
 
 
 # ---------------------------------------------------------------------------
