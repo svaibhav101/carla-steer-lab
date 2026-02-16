@@ -1,0 +1,285 @@
+#!/usr/bin/env python3
+"""
+Benchmark Visualiser
+====================
+Reads CSVs produced by run_benchmark.py and generates publication-quality plots.
+
+Outputs (all in output/plots/)
+  per_track/          CTE time-series, XY trajectory, heading error per track
+
+Usage
+-----
+  python -m src.benchmark.plot_results [--results output]
+"""
+
+from __future__ import annotations
+
+import argparse
+import csv
+import os
+from pathlib import Path
+
+import matplotlib
+
+matplotlib.use("Agg")
+import matplotlib.pyplot as plt
+import numpy as np
+
+
+# ---------------------------------------------------------------------------
+# Colour / style config
+# ---------------------------------------------------------------------------
+
+CTRL_COLORS = {
+    "Pure Pursuit": "#E74C3C",
+    "Stanley": "#3498DB",
+    "LQR": "#2ECC71",
+    "MPC": "#F39C12",
+}
+CTRL_MARKERS = {
+    "Pure Pursuit": "o",
+    "Stanley": "s",
+    "LQR": "^",
+    "MPC": "D",
+}
+
+plt.rcParams.update(
+    {
+        "figure.dpi": 150,
+        "figure.facecolor": "white",
+        "axes.facecolor": "#F8F9FA",
+        "axes.grid": True,
+        "grid.alpha": 0.4,
+        "axes.spines.top": False,
+        "axes.spines.right": False,
+        "font.family": "DejaVu Sans",
+        "font.size": 10,
+        "axes.titlesize": 11,
+        "axes.labelsize": 10,
+        "legend.fontsize": 9,
+    }
+)
+
+
+# ---------------------------------------------------------------------------
+# Data loading
+# ---------------------------------------------------------------------------
+
+
+def load_telemetry(results_dir: Path) -> dict[str, dict[str, list[dict]]]:
+    """Returns {track_name: {controller_name: [row, ...]}}"""
+    data: dict = {}
+    for track_dir in sorted(results_dir.iterdir()):
+        if not track_dir.is_dir() or track_dir.name == "plots":
+            continue
+        track_name = track_dir.name
+        data[track_name] = {}
+        for csv_file in sorted(track_dir.glob("*.csv")):
+            # Convert filename back to display name
+            ctrl_name = csv_file.stem.replace("_", " ").title()
+            # Fix specific capitalisation
+            ctrl_name = ctrl_name.replace("Lqr", "LQR").replace("Mpc", "MPC")
+            with open(csv_file) as f:
+                rows = list(csv.DictReader(f))
+            # Cast numerics
+            for row in rows:
+                for k, v in row.items():
+                    try:
+                        row[k] = float(v)
+                    except ValueError:
+                        pass
+            data[track_name][ctrl_name] = rows
+    return data
+
+
+def load_summary(results_dir: Path) -> list[dict]:
+    path = results_dir / "summary.csv"
+    if not path.exists():
+        return []
+    with open(path) as f:
+        rows = list(csv.DictReader(f))
+    for row in rows:
+        for k, v in row.items():
+            try:
+                row[k] = float(v)
+            except ValueError:
+                pass
+    return rows
+
+
+# ---------------------------------------------------------------------------
+# Per-track plots
+# ---------------------------------------------------------------------------
+
+FIG_W, FIG_H = 10, 5  # standard size for all non-radar plots
+
+
+def plot_cte_timeseries(track_name: str, ctrl_data: dict, out_dir: Path):
+    fig, ax = plt.subplots(figsize=(FIG_W, FIG_H))
+    for ctrl_name, rows in ctrl_data.items():
+        if not rows:
+            continue
+        ts = [r["t"] for r in rows]
+        cte = [r["cte"] for r in rows]
+        ax.plot(
+            ts,
+            cte,
+            label=ctrl_name,
+            color=CTRL_COLORS.get(ctrl_name, "grey"),
+            linewidth=1.4,
+        )
+
+    ax.axhline(0, color="black", linewidth=0.8, linestyle="--", alpha=0.5)
+    ax.set_xlabel("Time (s)")
+    ax.set_ylabel("Cross-Track Error (m)")
+    ax.set_title(f"{track_name.replace('_', ' ').title()} - CTE vs Time")
+    ax.legend(loc="upper right")
+    fig.tight_layout()
+    fig.savefig(out_dir / f"{track_name}_cte_timeseries.png")
+    plt.close(fig)
+
+
+def plot_cte_histogram(track_name: str, ctrl_data: dict, out_dir: Path):
+    fig, ax = plt.subplots(figsize=(FIG_W, FIG_H))
+    for ctrl_name, rows in ctrl_data.items():
+        if not rows:
+            continue
+        cte = [abs(r["cte"]) for r in rows]
+        ax.hist(
+            cte,
+            bins=60,
+            alpha=0.55,
+            label=ctrl_name,
+            color=CTRL_COLORS.get(ctrl_name, "grey"),
+            density=True,
+        )
+
+    ax.set_xlabel("|CTE| (m)")
+    ax.set_ylabel("Density")
+    ax.set_title(f"{track_name.replace('_', ' ').title()} - |CTE| Distribution")
+    ax.legend()
+    fig.tight_layout()
+    fig.savefig(out_dir / f"{track_name}_cte_histogram.png")
+    plt.close(fig)
+
+
+def plot_trajectory(
+    track_name: str, ctrl_data: dict, waypoints_xy: np.ndarray | None, out_dir: Path
+):
+    fig, ax = plt.subplots(figsize=(FIG_W, FIG_H))
+
+    if waypoints_xy is not None:
+        ax.plot(
+            waypoints_xy[:, 0],
+            waypoints_xy[:, 1],
+            "k--",
+            linewidth=1.2,
+            alpha=0.4,
+            label="Reference",
+            zorder=1,
+        )
+
+    for ctrl_name, rows in ctrl_data.items():
+        if not rows:
+            continue
+        xs = [r["x"] for r in rows]
+        ys = [r["y"] for r in rows]
+        ax.plot(
+            xs,
+            ys,
+            label=ctrl_name,
+            color=CTRL_COLORS.get(ctrl_name, "grey"),
+            linewidth=1.4,
+            alpha=0.85,
+        )
+        ax.plot(
+            xs[0],
+            ys[0],
+            "o",
+            color=CTRL_COLORS.get(ctrl_name, "grey"),
+            markersize=6,
+            zorder=5,
+        )
+
+    ax.set_xlabel("X (m)")
+    ax.set_ylabel("Y (m)")
+    ax.set_aspect("equal")
+    ax.set_title(f"{track_name.replace('_', ' ').title()} - XY Trajectory")
+    ax.legend(loc="best")
+    fig.tight_layout()
+    fig.savefig(out_dir / f"{track_name}_trajectory.png")
+    plt.close(fig)
+
+
+def plot_heading_error(track_name: str, ctrl_data: dict, out_dir: Path):
+    fig, ax = plt.subplots(figsize=(FIG_W, FIG_H))
+    for ctrl_name, rows in ctrl_data.items():
+        if not rows:
+            continue
+        ts = [r["t"] for r in rows]
+        head = [r["head_err_deg"] for r in rows]
+        ax.plot(
+            ts,
+            head,
+            label=ctrl_name,
+            color=CTRL_COLORS.get(ctrl_name, "grey"),
+            linewidth=1.2,
+            alpha=0.9,
+        )
+
+    ax.axhline(0, color="black", linewidth=0.8, linestyle="--", alpha=0.4)
+    ax.set_xlabel("Time (s)")
+    ax.set_ylabel("Heading Error (°)")
+    ax.set_title(f"{track_name.replace('_', ' ').title()} - Heading Error vs Time")
+    ax.legend(loc="upper right")
+    fig.tight_layout()
+    fig.savefig(out_dir / f"{track_name}_heading_error.png")
+    plt.close(fig)
+
+
+# ---------------------------------------------------------------------------
+# Main
+# ---------------------------------------------------------------------------
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument(
+        "--results",
+        default=os.path.normpath(
+            os.path.join(os.path.dirname(__file__), "../../output")
+        ),
+    )
+    args = parser.parse_args()
+
+    results_dir = Path(args.results)
+    plots_dir = results_dir / "plots"
+
+    per_track_dir = plots_dir / "per_track"
+    summary_dir = plots_dir / "summary"
+    per_track_dir.mkdir(parents=True, exist_ok=True)
+    summary_dir.mkdir(parents=True, exist_ok=True)
+
+    # Load data
+    telemetry = load_telemetry(results_dir)
+    summary = load_summary(results_dir)
+
+    if not telemetry:
+        print("[Error] No telemetry CSVs found. Run run_benchmark.py first.")
+        return
+
+    print(f"[Plot] Loaded {len(telemetry)} tracks, {len(summary)} summary rows")
+
+    # Per-track plots
+    for track_name, ctrl_data in telemetry.items():
+        print(f"  Plotting track: {track_name}")
+        plot_cte_timeseries(track_name, ctrl_data, per_track_dir)
+        plot_cte_histogram(track_name, ctrl_data, per_track_dir)
+        plot_trajectory(track_name, ctrl_data, None, per_track_dir)
+        plot_heading_error(track_name, ctrl_data, per_track_dir)
+
+    print(f"\n[Done]  Plots -> {plots_dir}\n")
+
+
+if __name__ == "__main__":
+    main()
