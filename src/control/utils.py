@@ -153,6 +153,57 @@ def extend_waypoints(
     return waypoints
 
 
+def get_lane_change_waypoints(
+    world,
+    vehicle,
+    direction: str,
+    spacing: float = 2.0,
+    num_ahead: int = 150,
+    blend_steps: int = 20,
+) -> np.ndarray | None:
+    """Smooth path transitioning to the adjacent lane, or None if unavailable."""
+    import carla
+
+    carla_map = world.get_map()
+    current_wp = carla_map.get_waypoint(vehicle.get_transform().location)
+    target_wp = (
+        current_wp.get_left_lane()
+        if direction == "left"
+        else current_wp.get_right_lane()
+    )
+    if target_wp is None:
+        return None
+    if target_wp.lane_type not in {
+        carla.LaneType.Driving,
+        carla.LaneType.Bidirectional,
+    }:
+        return None
+    wps = [target_wp]
+    wp = target_wp
+    for _ in range(num_ahead - 1):
+        nexts = wp.next(spacing)
+        if not nexts:
+            break
+        wp = nexts[0]
+        wps.append(wp)
+    if len(wps) < 2:
+        return None
+    target_pts = np.array(
+        [[w.transform.location.x, w.transform.location.y] for w in wps]
+    )
+    loc = vehicle.get_transform().location
+    start = np.array([loc.x, loc.y])
+    t = np.linspace(0.0, 1.0, blend_steps)
+    s = 3 * t**2 - 2 * t**3  # smooth-step
+    blend = np.column_stack(
+        [
+            start[0] + s * (target_pts[0, 0] - start[0]),
+            start[1] + s * (target_pts[0, 1] - start[1]),
+        ]
+    )
+    return np.vstack([blend, target_pts])
+
+
 # ---------------------------------------------------------------------------
 # Debug visualisation
 # ---------------------------------------------------------------------------
