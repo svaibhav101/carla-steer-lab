@@ -60,3 +60,12 @@ speed_pid:
   Ki: 0.1
   Kd: 0.05
   integral_max: 10.0
+
+display:
+  width: 1280
+  height: 720
+  fps: 60
+  camera_x: -8.0
+  camera_z: 4.0
+  camera_pitch: -15.0
+  show_hud: true
