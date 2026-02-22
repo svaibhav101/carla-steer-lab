@@ -44,6 +44,7 @@ from src.control.utils import (
     get_dynamic_state,
     generate_waypoints,
     extend_waypoints,
+    visualize_waypoints,
     compute_cross_track_error,
     get_path_heading,
     normalize_angle,
@@ -219,6 +220,7 @@ def run(cfg: dict, initial_controller: str | None = None):
             waypoints = extend_waypoints(
                 world, waypoints, loc.x, loc.y, spacing=path_cfg["waypoints_spacing"]
             )
+            visualize_waypoints(world, waypoints, life_time=0.2)
 
             steer, throttle, brake, cte, head_err, speed, delta = ctrl_mgr.compute(
                 vehicle, waypoints

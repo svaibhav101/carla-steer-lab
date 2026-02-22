@@ -213,28 +213,16 @@ def visualize_waypoints(
     world,
     waypoints: np.ndarray,
     life_time: float = 120.0,
-    arrow_freq: int = 5,
-    arrow_len: float = 1.5,
-    thickness: float = 0.05,
 ):
-    """Draw red directional arrows along the path in the CARLA debug layer."""
+    """Draw green points at each waypoint in the CARLA debug layer."""
     try:
         import carla
     except ImportError:
         return
 
-    for i in range(0, len(waypoints) - 1, arrow_freq):
-        dx = waypoints[i + 1, 0] - waypoints[i, 0]
-        dy = waypoints[i + 1, 1] - waypoints[i, 1]
-        dist = math.hypot(dx, dy) or 1.0
-        ex = waypoints[i, 0] + (dx / dist) * arrow_len
-        ey = waypoints[i, 1] + (dy / dist) * arrow_len
+    debug = world.debug
+    color = carla.Color(0, 255, 0)
 
-        world.debug.draw_arrow(
-            carla.Location(x=float(waypoints[i, 0]), y=float(waypoints[i, 1]), z=0.5),
-            carla.Location(x=float(ex), y=float(ey), z=0.5),
-            thickness=thickness,
-            arrow_size=thickness * 2,
-            color=carla.Color(255, 0, 0),
-            life_time=life_time,
-        )
+    for i in range(len(waypoints)):
+        loc = carla.Location(x=float(waypoints[i, 0]), y=float(waypoints[i, 1]), z=0.5)
+        debug.draw_point(loc, size=0.07, life_time=life_time, color=color)
