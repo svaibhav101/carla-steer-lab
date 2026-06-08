@@ -16,16 +16,9 @@ venv/
 env/
 
 # Output / generated data
-output/
-*.csv
 *.zip
 
 # Plots
-plots/
-*.png
-*.jpg
-*.svg
-*.pdf
 
 # Jupyter
 .ipynb_checkpoints/

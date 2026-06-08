@@ -287,14 +287,7 @@ def main():
                 f"\n[Track: {track_name}]  {len(track_wps)} waypoints  (~{track_length_m:.0f} m)"
             )
 
-            visualize_waypoints(
-                world,
-                xy,
-                life_time=path_cfg.get("visualization_life", 120.0),
-                arrow_freq=path_cfg.get("arrow_freq", 5),
-                arrow_len=path_cfg.get("arrow_len", 1.5),
-                thickness=path_cfg.get("arrow_thickness", 0.05),
-            )
+            visualize_waypoints(world, xy, life_time=0.2)
 
             controllers = _build_controllers(cfg, target_speed)
 
